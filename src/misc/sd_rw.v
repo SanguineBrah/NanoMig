@@ -125,7 +125,7 @@ localparam [3:0] RWAIT    = 4'd0,
 reg [3:0] sddat_stat = RWAIT;
 
 // Largest timeout is WBUSY_TMO SD clock edges (26 bits).
-reg [25:0] ridx   = 0;
+reg [23:0] ridx   = 0;
 reg [15:0] data_crc[4];     // crc's calculated from data
 reg [15:0] read_crc[4];     // crc's received from card
 reg [3:0] wdata;   
@@ -344,7 +344,6 @@ always @ (posedge clk or negedge rstn)
                        if(~sddatin[0]) begin
                           sddat_stat <= RDATA;
                           ridx   <= 0;
-                          for(i=0;i<4;i=i+1) data_crc[i] <= 16'h0000;
                        end else begin
 			  // according to SD datasheet, 1ms is
 			  // enough to wait for DAT result, here, we
@@ -385,8 +384,10 @@ always @ (posedge clk or negedge rstn)
                    outaddr <= 9'd0;
 
 		   if(ridx < 2*8)
-		     for(i=0;i<4;i=i+1) 
-		       sddatout[i] <= data_crc[i][4'd15 - ridx[3:0]];
+		     for(i=0;i<4;i=i+1) begin
+		       sddatout[i] <= data_crc[i][15];
+		       data_crc[i] <= {data_crc[i][14:0],1'b0};
+		     end
 		   else if(ridx == 2*8)
 		     sddatout <= 4'hf;		   
 		   else // ridx == 2*8+1
@@ -443,7 +444,6 @@ always @ (posedge clk or negedge rstn)
                 RDATA : if(ena_p) begin
 		    if(ridx[0]) outbyte[3:0] <= sddatin;
 		    else        outbyte[7:4] <= sddatin;
-                    for(i=0;i<4;i=i+1) data_crc[i] <= CalcCrc16(data_crc[i], sddatin[i]);
 		   
                     if(ridx[0] == 1) begin
                         outen  <= 1'b1;
@@ -452,7 +452,6 @@ always @ (posedge clk or negedge rstn)
                     if(ridx >= 128*8-1) begin
                         sddat_stat <= RCRC;
                         ridx   <= 0; 
-                        for(i=0;i<4;i=i+1) read_crc[i] <= 16'h0000;
                     end else begin
                         ridx   <= ridx + 1;
                     end
@@ -461,9 +460,7 @@ always @ (posedge clk or negedge rstn)
 	        // read CRC bits on rising sd clock edge
                 RCRC : if(ena_p) begin
                    outaddr <= 9'd0;		   
-                   for(i=0;i<4;i=i+1) begin
-		      read_crc[i][4'd15 - ridx[3:0]] <= sddatin[i];
-		   end
+
 		   
                    if(ridx >= 2*8-1) begin
                         sddat_stat <= RTAIL;
