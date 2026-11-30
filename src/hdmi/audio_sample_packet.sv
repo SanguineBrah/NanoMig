@@ -80,13 +80,11 @@ genvar i;
 generate
     for (i = 0; i < 4; i++)
     begin: sample_based_assign
-        always_comb
-        begin
-            if (8'(frame_counter + i) >= CHANNEL_STATUS_LENGTH)
-                aligned_frame_counter[i] = 8'(frame_counter + i - CHANNEL_STATUS_LENGTH);
-            else
-                aligned_frame_counter[i] = 8'(frame_counter + i);
-        end
+        // frame_counter only ever takes the values 0, 4, 8, ... 188 (it is
+        // advanced by 4 and wraps at 192, see packet_picker.sv), so
+        // frame_counter + i (i = 0..3) never reaches CHANNEL_STATUS_LENGTH and
+        // just sets the two low bits. No adders or wrap logic needed.
+        assign aligned_frame_counter[i] = {frame_counter[7:2], 2'(i)};
         assign header[23 - (3-i)] = aligned_frame_counter[i] == 8'd0 && audio_sample_word_present[i];
         assign header[11 - (3-i)] = audio_sample_word_present[i];
         assign parity_bit[i][0] = ^{channel_status_left[aligned_frame_counter[i]], user_data_bit[i][0], valid_bit[i][0], audio_sample_word[i][0]};

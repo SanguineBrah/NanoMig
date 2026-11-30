@@ -117,20 +117,16 @@ end
 logic [23:0] audio_sample_word_packet [3:0] [1:0];
 logic [3:0] audio_sample_word_present_packet;
 
-logic [7:0] frame_counter = 8'd0;
-int k;
+// The IEC 60958 frame counter advances by 4 (one packet carries 4 samples)
+// and wraps at 192, so its two low bits are always zero. Only the upper six
+// bits are stored: frame_counter_q counts 0..47.
+logic [5:0] frame_counter_q = 6'd0;
 always_ff @(posedge clk_pixel)
 begin
     if (reset)
-    begin
-        frame_counter = 8'd0;
-    end
+        frame_counter_q <= 6'd0;
     else if (packet_pixel_counter == 5'd31 && packet_type == 8'h02) // Keep track of current IEC 60958 frame
-    begin
-        frame_counter = frame_counter + 8'd4;
-        if (frame_counter >= 8'd192)
-            frame_counter = frame_counter - 8'd192;
-    end
+        frame_counter_q <= (frame_counter_q == 6'd47) ? 6'd0 : frame_counter_q + 6'd1;
 end
 audio_sample_packet #(.SAMPLING_FREQUENCY(SAMPLING_FREQUENCY), .WORD_LENGTH({{WORD_LENGTH[0], WORD_LENGTH[1], WORD_LENGTH[2]}, WORD_LENGTH_LIMIT})) audio_sample_packet (.frame_counter(frame_counter), .valid_bit('{2'b00, 2'b00, 2'b00, 2'b00}), .user_data_bit('{2'b00, 2'b00, 2'b00, 2'b00}), .audio_sample_word(audio_sample_word_packet), .audio_sample_word_present(audio_sample_word_present_packet), .header(headers[2]), .sub(subs[2]));
 
@@ -142,6 +138,7 @@ auxiliary_video_information_info_frame #(
 
 source_product_description_info_frame #(.VENDOR_NAME(VENDOR_NAME), .PRODUCT_DESCRIPTION(PRODUCT_DESCRIPTION), .SOURCE_DEVICE_INFORMATION(SOURCE_DEVICE_INFORMATION)) source_product_description_info_frame(.header(headers[131]), .sub(subs[131]));
 
+wire [7:0] frame_counter = {frame_counter_q, 2'b00};
 
 audio_info_frame audio_info_frame(.header(headers[132]), .sub(subs[132]));
 
