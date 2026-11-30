@@ -232,6 +232,25 @@ wire [10:0] vsstop  = varvsyen && varbeamen ? vsstop_reg  : VSSTOP_VAL[10:0];
 //wire [10:0] vbstrt  = varvben  && varbeamen ? vbstrt_reg  : VBSTRT_VAL[10:0];
 wire [10:0] vbstop  = varvben  && varbeamen ? vbstop_reg  : pal ? VBSTOP_PAL_VAL : VBSTOP_NTSC_VAL;
 
+
+// The register/default selection is folded into the comparisons:
+// (x == (sel ? r : C)) == (sel ? (x == r) : (x == C)), comparing against a
+// constant is much cheaper than muxing 9/11 bit operands first.
+wire hsel  = varhsyen && varbeamen;
+wire vssel = varvsyen && varbeamen;
+wire vbsel = varvben  && varbeamen;
+wire hpos_eq_hsstrt  = hsel ? (hpos == hsstrt_reg)  : (hpos == HSSTRT_VAL[8:0]);
+wire hpos_eq_hsstop  = hsel ? (hpos == hsstop_reg)  : (hpos == HSSTOP_VAL[8:0]);
+wire hpos_eq_hcenter = hsel ? (hpos == hcenter_reg) : (hpos == HCENTER_VAL[8:0]);
+wire hpos_eq_hbstrt  = varbeamen ? (hpos == hbstrt_reg) : (hpos == HBSTRT_VAL[8:0]);
+wire hpos_eq_hbstop  = varbeamen ? (hpos == hbstop_reg) : (hpos == HBSTOP_VAL[8:0]);
+wire hpos_eq_htotal  = varbeamen ? (hpos[8:0] == {htotal_reg[8:1],1'b0}) : (hpos[8:0] == {HTOTAL_VAL[7:0],1'b0});
+wire vpos_eq_vsstrt  = vssel ? (vpos == vsstrt_reg) : (vpos == VSSTRT_VAL[10:0]);
+wire vpos_eq_vsstrt1 = vssel ? (vpos == vsstrt_reg + 1) : (vpos == VSSTRT_VAL[10:0] + 1);
+wire vpos_eq_vsstop  = vssel ? (vpos == vsstop_reg) : (vpos == VSSTOP_VAL[10:0]);
+wire vpos_eq_vtotal_w = varbeamen ? (vpos == vtotal_reg) : pal ? (vpos == VTOTAL_PAL_VAL) : (vpos == VTOTAL_NTSC_VAL);
+wire vpos_le_vbstop  = vbsel ? (vpos <= vbstop_reg) : pal ? (vpos <= {2'b00,VBSTOP_PAL_VAL}) : (vpos <= {2'b00,VBSTOP_NTSC_VAL});
+wire vpos_eq_vbstop  = vbsel ? (vpos == vbstop_reg) : pal ? (vpos == {2'b00,VBSTOP_PAL_VAL}) : (vpos == {2'b00,VBSTOP_NTSC_VAL});
 assign htotal_out    = htotal;
 assign harddis_out   = harddis || varbeamen || varvben;
 assign varbeamen_out = varbeamen;
@@ -247,7 +266,7 @@ assign varbeamen_out = varbeamen;
 reg end_of_line;
 always @(posedge clk) begin
 	if (clk7_en) begin
-		if (hpos[8:0]=={htotal[8:1],1'b0})
+		if (hpos_eq_htotal)
 			end_of_line <= 1'b1;
 		else
 			end_of_line <= 1'b0;
@@ -350,7 +369,7 @@ always @(posedge clk) begin
 end
 
 //maximum position of vertical beam position
-wire vpos_equ_vtotal = (vpos==vtotal); // vertical beam counter is equal to its maximum count (in interlaced mode it counts one line more)
+wire vpos_equ_vtotal = vpos_eq_vtotal_w; // vertical beam counter is equal to its maximum count (in interlaced mode it counts one line more)
 
 //extra line in interlaced mode	
 reg extra_line; // extra line (used in interlaced mode)
@@ -387,9 +406,9 @@ always @(posedge clk) if (clk7_en) vbl_int <= hpos==8 && vpos==(a1k ? 1 : 0); //
 //horizontal sync
 always @(posedge clk) begin
 	if (clk7_en) begin
-		if (hpos==hsstrt)//start of sync pulse (front porch = 1.69us)
+		if (hpos_eq_hsstrt)//start of sync pulse (front porch = 1.69us)
 			_hsync <= 1'b0;
-		else if (hpos==hsstop)//end of sync pulse (sync pulse = 4.65us)
+		else if (hpos_eq_hsstop)//end of sync pulse (sync pulse = 4.65us)
 			_hsync <= 1'b1;
 	end
 end
@@ -398,9 +417,9 @@ end
 // PAL: Long field Vsync line 3 - 5.5, Short field: line 2.5 - 5
 always @(posedge clk) begin
 	if (clk7_en) begin
-		if ((vpos==vsstrt+1 && hpos==hsstrt && long_frame) || (vpos==vsstrt && hpos==hcenter && !long_frame))
+		if ((vpos_eq_vsstrt1 && hpos_eq_hsstrt && long_frame) || (vpos_eq_vsstrt && hpos_eq_hcenter && !long_frame))
 			_vsync <= 1'b0;
-		else if ((vpos==vsstop && hpos==hcenter && long_frame) || (vpos==vsstop && hpos==hsstrt && !long_frame))
+		else if ((vpos_eq_vsstop && hpos_eq_hcenter && long_frame) || (vpos_eq_vsstop && hpos_eq_hsstrt && !long_frame))
 			_vsync <= 1'b1;		
 	end
 end
@@ -444,14 +463,14 @@ assign vbl = vbl_reg; // TODO
 assign vbl = (vpos <= vbstop);
 
 //vertical blanking end (last line)
-assign vblend = vpos==vbstop;
+assign vblend = vpos_eq_vbstop;
 
 //composite display blanking
 always @(posedge clk) begin
 	if (clk7_en) begin
-		if (hpos==hbstrt)//start of blanking (active line=51.88us)
+		if (hpos_eq_hbstrt)//start of blanking (active line=51.88us)
 			hblank <= 1;
-		else if (hpos==hbstop) begin //end of blanking (back porch=5.78us)
+		else if (hpos_eq_hbstop) begin //end of blanking (back porch=5.78us)
 			vblank <= vbl;
 			hblank <= 0;
 		end
