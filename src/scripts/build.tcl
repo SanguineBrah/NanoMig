@@ -771,6 +771,10 @@ if {$dev eq "nano20k"} {
     set_option_int -use_sspi_as_gpio 1
     set_option_int -use_jtag_as_gpio 0
     set_option_int -loading_rate 25.000
+    # the design fills ~96% of the GW2AR-18 and clk28 has almost no slack;
+    # the default placer missed timing on 2 of 3 AGA netlists while
+    # place_option 3 met it every time (place_option 4 failed)
+    set_option_int -place_option 3
 } elseif {$dev eq "tp25k"} {
     add_file_v tang/primer25k/amigaclks.v
     add_file_v top.sv
