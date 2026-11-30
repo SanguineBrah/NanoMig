@@ -372,6 +372,9 @@ architecture logic of TG68KdotC_Kernel is
 
 
 BEGIN  
+	attribute syn_keep : boolean;
+	attribute syn_keep of OP2out : signal is true;
+	attribute syn_keep of memaddr_a : signal is true;
 
 ALU: TG68K_ALU   
 	generic map(

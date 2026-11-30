@@ -207,6 +207,20 @@ BEGIN
 -----------------------------------------------------------------------------
 -- set OP1in
 -----------------------------------------------------------------------------
+	attribute syn_keep : boolean;
+	attribute syn_keep of OP1in : signal is true;
+	attribute syn_keep of bs_shift_mod : signal is true;
+	attribute syn_keep of bit_nr : signal is true;
+	attribute syn_keep of result : signal is true;
+	attribute syn_keep of BSout : signal is true;
+	attribute syn_keep of bf_set2 : signal is true;
+	attribute syn_keep of datareg : signal is true;
+	attribute syn_keep of shifted_bitmask : signal is true;
+	attribute syn_keep of unshifted_bitmask : signal is true;
+	attribute syn_keep of result_bs : signal is true;
+	attribute syn_keep of ALU : signal is true;
+	attribute syn_keep of bits_out : signal is true;
+	attribute syn_keep of div_quot : signal is true;
 PROCESS (OP2out, reg_QB, opcode, OP1out, OP1in, exe_datatype, addsub_q, execOPC, exec,
 			bcd_a, result_mulu, result_div, exe_condition, bf_shift, bf_ffo_offset, mulu_reg, BSout,
 			Flags, FlagsSR, bits_out, exec_tas, rot_out, exe_opcode, result, bf_fffo, bf_firstbit, bf_datareg)
