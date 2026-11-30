@@ -248,6 +248,13 @@ reg [15:0] wr_sector_csum;
 wire dma_active = dmaen && !lenzero && enable;
 wire [3:0] fd_dma_wr_sec_next =  (fd_dma_wr_sec < 4'd10)?(fd_dma_wr_sec+4'd1):4'd0;  
 
+// Floppy LBA = track * 11 + sector. The largest possible value is
+// 255 * 11 + 255 = 3060, so 12 bits are enough. Computing it at this width
+// (instead of the 32 bits the integer constant implies) avoids a 32 bit
+// adder chain and keeps the upper sdc_sector bits constant zero.
+wire [11:0] fd_dma_rd_lba = {4'd0, track} * 12'd11 + {8'd0, fd_dma_wr_sec_next};
+wire [11:0] fd_dma_wr_lba = {4'd0, wr_sector_header_word[23:16]} * 12'd11 + {4'd0, wr_sector_header_word[15:8]};
+
 // state machine reading data received from sd card into the two sector buffers.
 // This buffer is split into an even and odd half
 always @(posedge clk) begin
@@ -280,7 +287,7 @@ always @(posedge clk) begin
 	      // request first sector of track from MCU
 	      // This needs to be synchronized with the sector id at read
 	      fd_dma_wr_sec <= fd_dma_wr_sec_next;
-	      sdc_sector <= track * 11 + fd_dma_wr_sec_next;
+	      sdc_sector <= { 20'd0, fd_dma_rd_lba };
 	      
 	      sdc_rd <= ~_sel;                    // request data sector for selected drive
 	      
@@ -358,7 +365,7 @@ always @(posedge clk) begin
 
 		 // request next sector of track from MCU
 		 fd_dma_wr_sec <= fd_dma_wr_sec_next;
-		 sdc_sector <= track * 11 + fd_dma_wr_sec_next;
+		 sdc_sector <= { 20'd0, fd_dma_rd_lba };
 	      
 		 sdc_rd <= ~_sel;
 
@@ -395,7 +402,7 @@ always @(posedge clk) begin
 		 fd_dma_buf_wr_state <= 4'd0;
 	      end else begin	      
 		 // data is now complete. We now need to trigger the sdc write
-		 sdc_sector <=  wr_sector_header_word[23:16] * 11 + wr_sector_header_word[15:8];
+		 sdc_sector <= { 20'd0, fd_dma_wr_lba };
 	      
 		 // now wait for sd card to become ready
 		 fd_dma_buf_wr_state <= 4'd7;
