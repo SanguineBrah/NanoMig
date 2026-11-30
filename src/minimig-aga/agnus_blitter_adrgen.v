@@ -53,7 +53,7 @@ reg		[15:1]  bltmod [3:0];	// blitter modulo register bank
 wire	[15:1]  bltmod_out;		// blitter modulo register bank output
 
 reg		[20:1]  newptr;			// new pointer value
-reg 	[20:1]	t_newptr; 		// temporary pointer value
+
 
 //--------------------------------------------------------------------------------------
 
@@ -101,24 +101,17 @@ assign bltmod_out = bltmod[modsel];
 // pointer arithmetic unit
 
 // increment or decrement selected pointer
-always @(*)
-	if (incptr && !decptr)
-		t_newptr = bltptr_out + 20'h1; // increment selected pointer
-	else if (!incptr && decptr)
-		t_newptr = bltptr_out - 20'h1; // decrement selected pointer
-	else
-		t_newptr = bltptr_out;
-
-// add or substract modulo
-always @(*)
-	if (addmod && !submod)
-		newptr = t_newptr + {{5{bltmod_out[15]}},bltmod_out[15:1]}; // add modulo (sign extended)
-	else if (!addmod && submod)
-		newptr = t_newptr - {{5{bltmod_out[15]}},bltmod_out[15:1]}; // substract modulo (sign extended)
-	else
-		newptr = t_newptr;
-
-//sign output
+// single three-operand add: ptr + (+1/-1/0) + (+mod/-mod/0)
+// -x is computed as ~x + 1, the +1 folded into the constant operand
+wire [20:1] mod_ext = {{5{bltmod_out[15]}},bltmod_out[15:1]};
+wire        do_inc  = incptr && !decptr;
+wire        do_dec  = !incptr && decptr;
+wire        do_add  = addmod && !submod;
+wire        do_sub  = !addmod && submod;
+wire [20:1] op_mod  = do_add ? mod_ext : do_sub ? ~mod_ext : 20'd0;
+// constant: inc:+1, dec:-1, plus 1 for the two's complement of a subtraction
+wire [20:1] op_c    = (do_dec ? 20'hfffff : do_inc ? 20'd1 : 20'd0) + (do_sub ? 20'd1 : 20'd0);
+always @(*) newptr = bltptr_out + op_mod + op_c;
 assign sign_out = newptr[15]; // used in line mode as the sign of Bresenham's error accumulator (channel A pointer acts as an accumulator)
 
 
