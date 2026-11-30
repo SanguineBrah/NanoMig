@@ -116,14 +116,18 @@ entity TG68KdotC_Kernel is
 		BarrelShifter : integer := 1;		--0=>no,			1=>yes,				2=>switchable with CPU(1)  
 		MUL_Hardware : integer := 1		--0=>no,			1=>yes,  
 		);
+	-- None of the input ports has a default value: GowinSynthesis (seen with
+	-- V1.9.12.04) ignores the signal connected to an input port that has a
+	-- default when this entity is instantiated from Verilog, and uses the
+	-- default instead. That silently tied CPU, IPL and clkena_in to constants.
 	port(clk						: in std_logic;
 		nReset					: in std_logic;			--low active
-		clkena_in				: in std_logic:='1';
+		clkena_in				: in std_logic;
 		data_in					: in std_logic_vector(15 downto 0);
-		IPL						: in std_logic_vector(2 downto 0):="111";
-		IPL_autovector			: in std_logic:='0';
-		berr						: in std_logic:='0';					-- only 68000 Stackpointer dummy
-		CPU						: in std_logic_vector(1 downto 0):="00";  -- 00->68000  01->68010  11->68020(only some parts - yet)
+		IPL						: in std_logic_vector(2 downto 0);
+		IPL_autovector			: in std_logic;
+		berr						: in std_logic;					-- only 68000 Stackpointer dummy
+		CPU						: in std_logic_vector(1 downto 0);  -- 00->68000  01->68010  11->68020(only some parts - yet)
 		addr_out					: out std_logic_vector(31 downto 0);
 		data_write				: out std_logic_vector(15 downto 0);
 		nWr						: out std_logic;
