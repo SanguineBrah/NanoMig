@@ -1170,9 +1170,13 @@ localparam REG_USP = 15;
 localparam REG_SSP = 16;
 localparam REG_DT = 17;
 
-	// Register file
-	reg [15:0] regs68L[ 18];
-	reg [15:0] regs68H[ 18];
+	// Register file. Two write ports (RX and RY) are implemented as two banks
+	// with one write port each plus a live value table telling which bank
+	// holds the latest value of each register. This lets the register file
+	// map to distributed RAM instead of 576 flip flops with per bit muxes.
+	reg [15:0] regsLx[ 18], regsLy[ 18];
+	reg [15:0] regsHx[ 18], regsHy[ 18];
+	reg [17:0] lvtL = '0, lvtH = '0;
 
 `ifndef YOSYS	
 // synthesis translate off
@@ -1186,12 +1190,12 @@ localparam REG_DT = 17;
 	*/
 	initial begin
 		for( int i = 0; i < 18; i++) begin
-			regs68L[i] <= '0;
-			regs68H[i] <= '0;
+			regsLx[i] <= '0; regsLy[i] <= '0;
+			regsHx[i] <= '0; regsHy[i] <= '0;
 		end
 	end
 	// For simulation display only
-	wire [31:0] SSP = { regs68H[REG_SSP], regs68L[REG_SSP]};
+	wire [31:0] SSP = { lvtH[REG_SSP] ? regsHy[REG_SSP] : regsHx[REG_SSP], lvtL[REG_SSP] ? regsLy[REG_SSP] : regsLx[REG_SSP]};
 	
 // synthesis translate on
 `endif	
@@ -1321,6 +1325,17 @@ localparam REG_DT = 17;
 	wire rxl2Dbl = Nanod.rxl2db & (rxIsAreg | Nanod.dblDbd);
 	wire rxl2Dbd = Nanod.rxl2db & (~rxIsAreg | Nanod.dblDbd);
 	
+	// Register file read ports, shared by all bus muxes (syn_keep stops the
+	// synthesizer from rebuilding the 18:1 read mux inside every consumer)
+	wire [15:0] rxL_rd ;
+	wire [15:0] ryL_rd ;
+	wire [15:0] rxH_rd ;
+	wire [15:0] ryH_rd ;
+	assign rxL_rd = lvtL[ actualRx] ? regsLy[ actualRx] : regsLx[ actualRx];
+	assign ryL_rd = lvtL[ actualRy] ? regsLy[ actualRy] : regsLx[ actualRy];
+	assign rxH_rd = lvtH[ actualRx] ? regsHy[ actualRx] : regsHx[ actualRx];
+	assign ryH_rd = lvtH[ actualRy] ? regsHy[ actualRy] : regsHx[ actualRy];
+
 	// Buses. Main mux
 	
 	logic abhIdle, ablIdle, abdIdle;
@@ -1331,8 +1346,8 @@ localparam REG_DT = 17;
 		{dbhIdle, dblIdle, dbdIdle} = '0;
 
 		unique case( 1'b1)
-		ryl2Dbd:				dbdMux = regs68L[ actualRy];
-		rxl2Dbd:				dbdMux = regs68L[ actualRx];
+		ryl2Dbd:				dbdMux = ryL_rd;
+		rxl2Dbd:				dbdMux = rxL_rd;
 		Nanod.alue2Dbd:			dbdMux = alue;
 		Nanod.dbin2Dbd:			dbdMux = dbin;
 		Nanod.alu2Dbd:			dbdMux = aluOut;
@@ -1341,8 +1356,8 @@ localparam REG_DT = 17;
 		endcase
 	
 		unique case( 1'b1)
-		rxl2Dbl:				dblMux = regs68L[ actualRx];
-		ryl2Dbl:				dblMux = regs68L[ actualRy];
+		rxl2Dbl:				dblMux = rxL_rd;
+		ryl2Dbl:				dblMux = ryL_rd;
 		Nanod.ftu2Dbl:			dblMux = ftu;
 		Nanod.au2Db:			dblMux = auReg[15:0];
 		Nanod.atl2Dbl:			dblMux = Atl;
@@ -1351,8 +1366,8 @@ localparam REG_DT = 17;
 		endcase
 			
 		unique case( 1'b1)
-		Nanod.rxh2dbh:			dbhMux = regs68H[ actualRx];
-		Nanod.ryh2dbh:			dbhMux = regs68H[ actualRy];
+		Nanod.rxh2dbh:			dbhMux = rxH_rd;
+		Nanod.ryh2dbh:			dbhMux = ryH_rd;
 		Nanod.au2Db:			dbhMux = auReg[31:16];
 		Nanod.ath2Dbh:			dbhMux = Ath;
 		Pch2Dbh:				dbhMux = PcH;
@@ -1360,8 +1375,8 @@ localparam REG_DT = 17;
 		endcase
 
 		unique case( 1'b1)
-		ryl2Abd:				abdMux = regs68L[ actualRy];
-		rxl2Abd:				abdMux = regs68L[ actualRx];
+		ryl2Abd:				abdMux = ryL_rd;
+		rxl2Abd:				abdMux = rxL_rd;
 		Nanod.dbin2Abd:			abdMux = dbin;
 		Nanod.alu2Abd:			abdMux = aluOut;
 		default: begin			abdMux = 'X;	abdIdle = 1'b1;				end
@@ -1369,8 +1384,8 @@ localparam REG_DT = 17;
 
 		unique case( 1'b1)
 		Pcl2Abl:				ablMux = PcL;
-		rxl2Abl:				ablMux = regs68L[ actualRx];
-		ryl2Abl:				ablMux = regs68L[ actualRy];
+		rxl2Abl:				ablMux = rxL_rd;
+		ryl2Abl:				ablMux = ryL_rd;
 		Nanod.ftu2Abl:			ablMux = ftu;
 		Nanod.au2Ab:			ablMux = auReg[15:0];
 		Nanod.aob2Ab:			ablMux = aob[15:0];
@@ -1380,8 +1395,8 @@ localparam REG_DT = 17;
 			
 		unique case( 1'b1)		
 		Pch2Abh:				abhMux = PcH;
-		Nanod.rxh2abh:			abhMux = regs68H[ actualRx];
-		Nanod.ryh2abh:			abhMux = regs68H[ actualRy];
+		Nanod.rxh2abh:			abhMux = rxH_rd;
+		Nanod.ryh2abh:			abhMux = ryH_rd;
 		Nanod.au2Ab:			abhMux = auReg[31:16];
 		Nanod.aob2Ab:			abhMux = aob[31:16];
 		Nanod.ath2Abh:			abhMux = Ath;
@@ -1517,36 +1532,48 @@ localparam REG_DT = 17;
 	
 	
 	// Main A/D registers
-	
+	//
+	// The write data of each port is computed once. A byte write keeps the
+	// upper byte, which is supplied here by reading the register itself (or,
+	// if RX writes the very same register in this cycle, RX's new value, because
+	// in the original code the RY write is applied after the RX write).
+	wire wrRxL = Nanod.dbl2rxl | Nanod.abl2rxl;
+	wire wrRyL = Nanod.dbl2ryl | Nanod.abl2ryl;
+	wire wrRxH = Nanod.dbh2rxh | Nanod.abh2rxh;
+	wire wrRyH = Nanod.dbh2ryh | Nanod.abh2ryh;
+	wire sameRxRy = (actualRx == actualRy);
+
+	wire [15:0] wdRxL ;
+	wire [15:0] wdRyL ;
+	wire [15:0] wdRxH ;
+	wire [15:0] wdRyH ;
+	assign wdRxL = ~rxIsAreg ? ( Nanod.dbl2rxl ? Dbd : abdIsByte ? { rxL_rd[15:8], Abd[7:0]} : Abd)
+	                         : ( Nanod.dbl2rxl ? Dbl : Abl);
+	wire [7:0] ryKeepHi = (wrRxL & sameRxRy) ? wdRxL[15:8] : ryL_rd[15:8];
+	assign wdRyL = ~ryIsAreg ? ( Nanod.dbl2ryl ? Dbd : abdIsByte ? { ryKeepHi, Abd[7:0]} : Abd)
+	                         : ( Nanod.dbl2ryl ? Dbl : Abl);
+	assign wdRxH = Nanod.dbh2rxh ? Dbh : Abh;
+	assign wdRyH = Nanod.dbh2ryh ? Dbh : Abh;
+
 	always_ff @( posedge Clks.clk) begin
 		if( enT3) begin
-			if( Nanod.dbl2rxl | Nanod.abl2rxl) begin
-				if( ~rxIsAreg) begin
-					if( Nanod.dbl2rxl)			regs68L[ actualRx] <= Dbd;
-					else if( abdIsByte)			regs68L[ actualRx][7:0] <= Abd[7:0];
-					else						regs68L[ actualRx] <= Abd;
-				end
-				else
-					regs68L[ actualRx] <= Nanod.dbl2rxl ? Dbl : Abl;
+			if( wrRxL)	regsLx[ actualRx] <= wdRxL;
+			if( wrRyL)	regsLy[ actualRy] <= wdRyL;
+			if( wrRxH)	regsHx[ actualRx] <= wdRxH;
+			if( wrRyH)	regsHy[ actualRy] <= wdRyH;
+		end
+	end
+
+	// live value table: RY has priority, as in the original sequential code
+	always_ff @( posedge Clks.clk) begin
+		if( enT3) begin
+			for( int i = 0; i < 18; i++) begin
+				if( wrRyL & (actualRy == i))		lvtL[ i] <= 1'b1;
+				else if( wrRxL & (actualRx == i))	lvtL[ i] <= 1'b0;
+				if( wrRyH & (actualRy == i))		lvtH[ i] <= 1'b1;
+				else if( wrRxH & (actualRx == i))	lvtH[ i] <= 1'b0;
 			end
-				
-			if( Nanod.dbl2ryl | Nanod.abl2ryl) begin
-				if( ~ryIsAreg) begin
-					if( Nanod.dbl2ryl)			regs68L[ actualRy] <= Dbd;
-					else if( abdIsByte)			regs68L[ actualRy][7:0] <= Abd[7:0];
-					else						regs68L[ actualRy] <= Abd;				
-				end
-				else
-					regs68L[ actualRy] <= Nanod.dbl2ryl ? Dbl : Abl;
-			end
-			
-			// High registers are easier. Both A & D on the same buses, and not byte ops.
-			if( Nanod.dbh2rxh | Nanod.abh2rxh)
-				regs68H[ actualRx] <= Nanod.dbh2rxh ? Dbh : Abh;
-			if( Nanod.dbh2ryh | Nanod.abh2ryh)
-				regs68H[ actualRy] <= Nanod.dbh2ryh ? Dbh : Abh;
-				
-		end	
+		end
 	end
 		
 	// PC & AT
