@@ -1194,73 +1194,58 @@ always @(posedge clk_sys, posedge reset) begin
    end
 end   
 
-// IDE identify device reply
-wire [15:0] ide_identify_data =
-	    (ide_exec_cnt[8:1] ==  8'd0)?16'h0040:  //word 0 -> bit 6 = fixed drive
-	    (ide_exec_cnt[8:1] ==  8'd1)?cylinders[ide_drv]: //word 1
-	    //word 2 reserved
-	    (ide_exec_cnt[8:1] ==  8'd3)?heads[ide_drv]:  //word 3
-	    //word 4 obsolete
-	    //word 5 obsolete
-	    (ide_exec_cnt[8:1] ==  8'd6)?sectors[ide_drv]:   //word 6
-	    //word 7 vendor specific
-	    //word 8 vendor specific
-	    //word 9 vendor specific
-	    (ide_exec_cnt[8:1] == 8'd10)?"AO":	//word 10
-	    (ide_exec_cnt[8:1] == 8'd11)?"HD":	//word 11
-	    (ide_exec_cnt[8:1] == 8'd12)?"00":	//word 12
-	    (ide_exec_cnt[8:1] == 8'd13)?"00":	//word 13
-	    (ide_exec_cnt[8:1] == 8'd14)?"0 ":	//word 14
-	    (ide_exec_cnt[8:1] == 8'd15)?"  ":	//word 15
-	    (ide_exec_cnt[8:1] == 8'd16)?"  ":	//word 16
-	    (ide_exec_cnt[8:1] == 8'd17)?"  ":	//word 17
-	    (ide_exec_cnt[8:1] == 8'd18)?"  ":	//word 18
-	    (ide_exec_cnt[8:1] == 8'd19)?"  ":	//word 19
-	    (ide_exec_cnt[8:1] == 8'd20)?16'd3:	//word 20 buffer type
-	    (ide_exec_cnt[8:1] == 8'd21)?16'd512:	//word 21 cache size
-	    (ide_exec_cnt[8:1] == 8'd22)?16'd4:	//word 22 number of ecc bytes
-	    //words 23..26 firmware revision
-	    ((ide_exec_cnt[8:1] >= 8'd27)&&(ide_exec_cnt[8:1] <= 8'd46))?"  ": //words 27..46 model number
-	    (ide_exec_cnt[8:1] == 8'd47)?16'h8020:	//word 47 max multiple sectors
-	    (ide_exec_cnt[8:1] == 8'd48)?16'd1:	//word 48 dword io
-	    (ide_exec_cnt[8:1] == 8'd49)?16'b0000_0000_0000_0000: // 9 - word 49 lba not supported
-	    (ide_exec_cnt[8:1] == 8'd50)?16'h4001:	//word 50 reserved
-	    (ide_exec_cnt[8:1] == 8'd51)?16'h0200:	//word 51 pio timing
-	    (ide_exec_cnt[8:1] == 8'd52)?16'h0200:	//word 52 pio timing
-	    (ide_exec_cnt[8:1] == 8'd53)?16'h0007:	//word 53 valid fields
-	    (ide_exec_cnt[8:1] == 8'd54)?cylinders[ide_drv]:     //word 54
-	    (ide_exec_cnt[8:1] == 8'd55)?heads[ide_drv]:	        //word 55
-	    (ide_exec_cnt[8:1] == 8'd56)?sectors[ide_drv]:       //word 56
-	    (ide_exec_cnt[8:1] == 8'd57)?total_sectors[ide_drv][15:0]://word 57
-	    (ide_exec_cnt[8:1] == 8'd58)?total_sectors[ide_drv][31:16]://word 58
-	    (ide_exec_cnt[8:1] == 8'd59)?16'h110:	//word 59 multiple sectors
-	    //word 60 LBA-28
-	    //word 61 LBA-28
-	    //word 62 single word dma modes
-	    //word 63 multiple word dma modes
-	    //word 64 pio modes
-	    (ide_exec_cnt[8:1] == 8'd65)?16'd120:       //word 65..68
-	    (ide_exec_cnt[8:1] == 8'd66)?16'd120:
-	    (ide_exec_cnt[8:1] == 8'd67)?16'd120:
-	    (ide_exec_cnt[8:1] == 8'd68)?16'd120:
-	    //word 69..79
-	    (ide_exec_cnt[8:1] == 8'd80)?16'h007E:	//word 80 ata modes
-	    //word 81 minor version number
-	    (ide_exec_cnt[8:1] == 8'd82)?16'b0100_0010_0000_0000: // 14, 9 - word 82 supported commands
-	    (ide_exec_cnt[8:1] == 8'd83)?16'b0111_0000_0000_0000: // 14, 13, 12 - word 83
-	    (ide_exec_cnt[8:1] == 8'd84)?16'b0100_0000_0000_0000: // 14 - word 84
-	    (ide_exec_cnt[8:1] == 8'd85)?16'b0100_0010_0000_0000: // 14, 9 - word 85
-	    (ide_exec_cnt[8:1] == 8'd86)?16'b0111_0000_0000_0000: // 14, 13, 12 - word 86
-	    (ide_exec_cnt[8:1] == 8'd87)?16'b0100_0000_0000_0000: // 14 - word 87
-	    //word 88
-	    //word 89..92
-	    (ide_exec_cnt[8:1] == 8'd93)?16'b0110_0011_0000_1011: // 14, 13, 9, 8, 3, 1, 0 - word 93
-	    //word 94..99
-	    //word 100 LBA-48
-	    //word 101 LBA-48
-	    //word 102 LBA-48
-	    //word 103 LBA-48
-	    16'h0000;
+// IDE identify device reply. A parallel case instead of a chain of
+// compares: the word numbers are all distinct, so this is equivalent.
+reg [15:0] ide_identify_data;
+always @(*) begin
+   case (ide_exec_cnt[8:1])
+     8'd0: ide_identify_data = 16'h0040; //word 0 -> bit 6 = fixed drive
+     8'd1: ide_identify_data = cylinders[ide_drv]; //word 1
+     8'd3: ide_identify_data = heads[ide_drv]; //word 3
+     8'd6: ide_identify_data = sectors[ide_drv]; //word 6
+     8'd10: ide_identify_data = "AO"; //word 10
+     8'd11: ide_identify_data = "HD"; //word 11
+     8'd12: ide_identify_data = "00"; //word 12
+     8'd13: ide_identify_data = "00"; //word 13
+     8'd14: ide_identify_data = "0 "; //word 14
+     8'd15: ide_identify_data = "  "; //word 15
+     8'd16: ide_identify_data = "  "; //word 16
+     8'd17: ide_identify_data = "  "; //word 17
+     8'd18: ide_identify_data = "  "; //word 18
+     8'd19: ide_identify_data = "  "; //word 19
+     8'd20: ide_identify_data = 16'd3; //word 20 buffer type
+     8'd21: ide_identify_data = 16'd512; //word 21 cache size
+     8'd22: ide_identify_data = 16'd4; //word 22 number of ecc bytes
+     8'd27, 8'd28, 8'd29, 8'd30, 8'd31, 8'd32, 8'd33, 8'd34, 8'd35, 8'd36, 8'd37, 8'd38, 8'd39, 8'd40, 8'd41, 8'd42, 8'd43, 8'd44, 8'd45, 8'd46:
+                 ide_identify_data = "  "; //words 27..46 model number
+     8'd47: ide_identify_data = 16'h8020; //word 47 max multiple sectors
+     8'd48: ide_identify_data = 16'd1; //word 48 dword io
+     8'd49: ide_identify_data = 16'b0000_0000_0000_0000; // 9 - word 49 lba not supported
+     8'd50: ide_identify_data = 16'h4001; //word 50 reserved
+     8'd51: ide_identify_data = 16'h0200; //word 51 pio timing
+     8'd52: ide_identify_data = 16'h0200; //word 52 pio timing
+     8'd53: ide_identify_data = 16'h0007; //word 53 valid fields
+     8'd54: ide_identify_data = cylinders[ide_drv]; //word 54
+     8'd55: ide_identify_data = heads[ide_drv]; //word 55
+     8'd56: ide_identify_data = sectors[ide_drv]; //word 56
+     8'd57: ide_identify_data = total_sectors[ide_drv][15:0]; //word 57
+     8'd58: ide_identify_data = total_sectors[ide_drv][31:16]; //word 58
+     8'd59: ide_identify_data = 16'h110; //word 59 multiple sectors
+     8'd65: ide_identify_data = 16'd120; //word 65..68
+     8'd66: ide_identify_data = 16'd120; 
+     8'd67: ide_identify_data = 16'd120; 
+     8'd68: ide_identify_data = 16'd120; 
+     8'd80: ide_identify_data = 16'h007E; //word 80 ata modes
+     8'd82: ide_identify_data = 16'b0100_0010_0000_0000; // 14, 9 - word 82 supported commands
+     8'd83: ide_identify_data = 16'b0111_0000_0000_0000; // 14, 13, 12 - word 83
+     8'd84: ide_identify_data = 16'b0100_0000_0000_0000; // 14 - word 84
+     8'd85: ide_identify_data = 16'b0100_0010_0000_0000; // 14, 9 - word 85
+     8'd86: ide_identify_data = 16'b0111_0000_0000_0000; // 14, 13, 12 - word 86
+     8'd87: ide_identify_data = 16'b0100_0000_0000_0000; // 14 - word 87
+     8'd93: ide_identify_data = 16'b0110_0011_0000_1011; // 14, 13, 9, 8, 3, 1, 0 - word 93
+     default: ide_identify_data = 16'h0000;
+   endcase
+end
       
 wire [4:0] ide_address = { 1'b0,                                // only support ide0
 	   (ide_exec == IDE_EXEC_SET_CONFIG)?4'd6:              // config is management register 6
