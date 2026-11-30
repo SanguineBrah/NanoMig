@@ -187,7 +187,11 @@ architecture logic of TG68KdotC_Kernel is
    
 	signal regin				: std_logic_vector(31 downto 0);
 	type   regfile_t is array(0 to 15) of std_logic_vector(31 downto 0);
-	signal regfile				: regfile_t := (OTHERS => (OTHERS => '0')); -- mikej stops sim X issues;
+	type   regfile8_t is array(0 to 15) of std_logic_vector(7 downto 0);
+	type   regfile16_t is array(0 to 15) of std_logic_vector(15 downto 0);
+	signal regfile_b0			: regfile8_t := (OTHERS => (OTHERS => '0'));
+	signal regfile_b1			: regfile8_t := (OTHERS => (OTHERS => '0'));
+	signal regfile_w1			: regfile16_t := (OTHERS => (OTHERS => '0'));
 	signal RDindex_A			: integer range 0 to 15;
 	signal RDindex_B			: integer range 0 to 15;
 	signal WR_AReg				: std_logic;
@@ -368,13 +372,13 @@ architecture logic of TG68KdotC_Kernel is
 
 	signal micro_state		: micro_states;
 	signal next_micro_state	: micro_states;
+	attribute syn_keep : boolean;
+	attribute syn_keep of OP2out : signal is true;
+	attribute syn_keep of memaddr_a : signal is true;
 	
 
 
 BEGIN  
-	attribute syn_keep : boolean;
-	attribute syn_keep of OP2out : signal is true;
-	attribute syn_keep of memaddr_a : signal is true;
 
 ALU: TG68K_ALU   
 	generic map(
@@ -557,18 +561,25 @@ PROCESS (long_start, reg_QB, data_write_tmp, exec, data_read, data_write_mux, me
 -----------------------------------------------------------------------------
 -- Registerfile
 -----------------------------------------------------------------------------
-PROCESS (clk, regfile, RDindex_A, RDindex_B, exec)
+PROCESS (clk, regfile_b0, regfile_b1, regfile_w1, RDindex_A, RDindex_B, exec)
 	BEGIN
-		reg_QA <= regfile(RDindex_A);
-		reg_QB <= regfile(RDindex_B);
+		reg_QA <= regfile_w1(RDindex_A) & regfile_b1(RDindex_A) & regfile_b0(RDindex_A);
+		reg_QB <= regfile_w1(RDindex_B) & regfile_b1(RDindex_B) & regfile_b0(RDindex_B);
 		IF rising_edge(clk) THEN
 		    IF clkena_lw='1' THEN
 				rf_source_addrd <= rf_source_addr;
 				WR_AReg <= rf_dest_addr(3);
 				RDindex_A <= conv_integer(rf_dest_addr(3 downto 0));
 				RDindex_B <= conv_integer(rf_source_addr(3 downto 0));
+				-- byte lanes: writing reg_QA back into a lane (the old regin merge) == not writing it
 				IF Wwrena='1' THEN
-					regfile(RDindex_A) <= regin;
+					regfile_b0(RDindex_A) <= regin(7 downto 0);
+				END IF;
+				IF Wwrena='1' AND Bwrena='0' THEN
+					regfile_b1(RDindex_A) <= regin(15 downto 8);
+				END IF;
+				IF Wwrena='1' AND Lwrena='1' THEN
+					regfile_w1(RDindex_A) <= regin(31 downto 16);
 				END IF;
 				
 				IF exec(to_USP)='1' THEN
@@ -594,12 +605,7 @@ PROCESS (OP1in, reg_QA, Regwrena_now, Bwrena, Lwrena, exe_datatype, WR_AReg, mov
 			regin <= movec_data;
 		END IF;
 		
-		IF Bwrena='1' THEN
-			regin(15 downto 8) <= reg_QA(15 downto 8);
-		END IF;
-		IF Lwrena='0' THEN
-			regin(31 downto 16) <= reg_QA(31 downto 16);
-		END IF;
+		-- (byte/word merge with reg_QA removed: done by per-lane write enables)
 
 		Bwrena <= '0';
 		Wwrena <= '0';
