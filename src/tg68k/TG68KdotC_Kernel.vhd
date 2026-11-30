@@ -1153,7 +1153,7 @@ PROCESS (clk, IPL, setstate, addrvalue, state, exec_write_back, set_direct_data,
 						alu_width <= bf_width;
 						alu_bf_shift <= bf_shift;
 						alu_bf_loffset <= bf_loffset;
-						alu_bf_ffo_offset <= bf_full_offset+bf_width+1;
+						alu_bf_ffo_offset <= bf_full_offset;
 					END IF;
 					memread <= "1111";
 					FC(1) <= NOT setstate(1) OR (PCbase AND NOT setstate(0));

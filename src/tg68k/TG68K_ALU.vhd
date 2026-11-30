@@ -137,6 +137,9 @@ architecture logic of TG68K_ALU is
 	signal div_neg				: std_logic;
 	signal div_bit				: std_logic;
 	signal div_sub				: std_logic_vector(32 downto 0);
+	signal div_sum				: std_logic_vector(34 downto 0);
+	signal div_x				: std_logic_vector(31 downto 0);
+	signal div_add				: std_logic;
 	signal div_over			: std_logic_vector(32 downto 0);
 	signal nozero				: std_logic;
 	signal div_qsign			: std_logic;
@@ -167,6 +170,7 @@ architecture logic of TG68K_ALU is
 	signal bf_set2				: std_logic_vector(31 downto 0);
 	signal shift				: std_logic_vector(39 downto 0);
 	signal bf_firstbit		: std_logic_vector(5 downto 0);
+	signal ffo_delta			: std_logic_vector(6 downto 0);
 	signal mux					: std_logic_vector(3 downto 0);
 	signal bitnr				: std_logic_vector(4 downto 0);
 	signal mask					: std_logic_vector(31 downto 0);
@@ -203,10 +207,6 @@ architecture logic of TG68K_ALU is
 	signal bs_X					: std_logic;  
 
 
-BEGIN
------------------------------------------------------------------------------
--- set OP1in
------------------------------------------------------------------------------
 	attribute syn_keep : boolean;
 	attribute syn_keep of OP1in : signal is true;
 	attribute syn_keep of bs_shift_mod : signal is true;
@@ -221,16 +221,20 @@ BEGIN
 	attribute syn_keep of ALU : signal is true;
 	attribute syn_keep of bits_out : signal is true;
 	attribute syn_keep of div_quot : signal is true;
+BEGIN
+-----------------------------------------------------------------------------
+-- set OP1in
+-----------------------------------------------------------------------------
 PROCESS (OP2out, reg_QB, opcode, OP1out, OP1in, exe_datatype, addsub_q, execOPC, exec,
 			bcd_a, result_mulu, result_div, exe_condition, bf_shift, bf_ffo_offset, mulu_reg, BSout,
-			Flags, FlagsSR, bits_out, exec_tas, rot_out, exe_opcode, result, bf_fffo, bf_firstbit, bf_datareg)
+			Flags, FlagsSR, bits_out, exec_tas, rot_out, exe_opcode, result, bf_fffo, bf_firstbit, bf_datareg, ffo_delta)
 	BEGIN
 		ALUout <= OP1in;
 		ALUout(7) <= OP1in(7) OR exec_tas;
 		IF exec(opcBFwb)='1' THEN
 			ALUout <= result(31 downto 0);
 			IF bf_fffo='1' THEN
-				ALUout <= bf_ffo_offset - bf_firstbit;
+				ALUout <= bf_ffo_offset + (ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta(6)&ffo_delta);
 			END IF;
 		END IF;
 		
@@ -610,6 +614,7 @@ PROCESS (clk, mux, mask, bitnr, bf_ins, bf_bchg, bf_bset, bf_exts, bf_shift, inm
 --BFFFO	
 		mask <= datareg;
 		bf_firstbit <= ('0'&bitnr)+mask_not_zero;
+		ffo_delta <= ('0'&bf_width) + 1 - ('0'&bf_firstbit);
 		bitnr <= "11111";
 		mask_not_zero <= '1'; 
 		IF mask(31 downto 28)="0000" THEN
@@ -784,10 +789,13 @@ process (OP1out, OP2out, opcode, bit_nr, bit_msb, bs_shift, bs_shift_mod, ring, 
 				asl_over_xor(16) <= '0';
 			WHEN OTHERS => NULL;
 		END CASE;
-		asl_over <= asl_over_xor - ('0'&hot_msb(31 downto 0));	
+		-- NOT borrow(asl_over_xor - 2^bit_msb) == any asl_over_xor bit at position >= bit_msb
+		-- (asl_over_xor(32) is always '0'; hot_msb(31:0)=0 when bit_msb>=32 -> no borrow)
 		bs_V <= '0';
 		IF rot_bits="00" AND exe_opcode(8)='1' THEN --ASL
-			bs_V <= not asl_over(32);
+			IF bit_msb(5)='1' OR (asl_over_xor(31 downto 0) AND asr_sign(32 downto 1))/=X"00000000" THEN
+				bs_V <= '1';
+			END IF;
 		END IF;
 		
 		bs_X <= bs_C;
@@ -1249,7 +1257,7 @@ PROCESS (clk)
 -------------------------------------------------------------------------------
 		
 PROCESS (execOPC, OP1out, OP2out, div_reg, div_neg, div_bit, div_sub, div_quot, OP1_sign, div_over, result_div, reg_QA, opcode, sndOPC, divs, exe_opcode, reg_QB, 
-	     signedOP, nozero, div_qsign, OP2outext, result_div_pre)
+	     signedOP, nozero, div_qsign, OP2outext, result_div_pre, div_sum, div_x, div_add)
 	BEGIN
 		divs <= (opcode(15) AND opcode(8)) OR (NOT opcode(15) AND sndOPC(11));
 		dividend(15 downto 0) <= (OTHERS=> '0');
@@ -1269,11 +1277,12 @@ PROCESS (execOPC, OP1out, OP2out, div_reg, div_neg, div_bit, div_sub, div_quot, 
 		ELSE
 			OP2outext <= (OTHERS=> '0');
 		END IF;
-		IF signedOP='1' AND OP2out(31) ='1' THEN
-			div_sub <= (div_reg(63 downto 31))+('1'&OP2out(31 downto 0));
-		ELSE
-			div_sub <= (div_reg(63 downto 31))-('0'&OP2outext(15 downto 0)&OP2out(15 downto 0));
-		END IF;	
+		div_add <= signedOP AND OP2out(31);
+		div_x <= OP2outext(15 downto 0)&OP2out(15 downto 0);
+		-- single adder: A+('1'&X) when div_add, else A-('0'&X) = A+('1'&NOT X)+1
+		-- (X = OP2outext&OP2out(15:0); OP2outext = OP2out(31:16) whenever signedOP='1')
+		div_sum <= ('0'&div_reg(63 downto 31)&'1') + ('0'&'1'&(div_x XOR (31 downto 0 => NOT div_add))&(NOT div_add));
+		div_sub <= div_sum(33 downto 1);
 		IF DIV_Mode=0 THEN
 			div_bit <= div_sub(16);
 		ELSE
