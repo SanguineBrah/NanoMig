@@ -81,15 +81,17 @@ always_ff @(posedge clk_pixel)
 
 logic sample_buffer_current = 1'b0;
 logic [1:0] samples_remaining = 2'd0;
-logic [23:0] audio_sample_word_buffer [1:0] [3:0] [1:0];
+// Double buffer without a read multiplexer: samples 0..2 of the buffer being
+// filled are kept in sample_fill, and when the 4th sample arrives the whole
+// set is moved into sample_done. sample_done always equals the
+// audio_sample_word_buffer[!sample_buffer_current] of the original ping-pong
+// buffer (the last completely filled half), which is the only half ever read.
+logic [23:0] sample_fill [2:0] [1:0];
+logic [23:0] sample_done [3:0] [1:0];
 logic [AUDIO_BIT_WIDTH-1:0] audio_sample_word_transfer_mux [1:0];
-always_comb
-begin
-    if (audio_sample_word_transfer_control_synchronizer_chain[0] ^ audio_sample_word_transfer_control_synchronizer_chain[1])
-        audio_sample_word_transfer_mux = audio_sample_word_transfer;
-    else
-        audio_sample_word_transfer_mux = '{audio_sample_word_buffer[sample_buffer_current][samples_remaining][1][23:(24-AUDIO_BIT_WIDTH)], audio_sample_word_buffer[sample_buffer_current][samples_remaining][0][23:(24-AUDIO_BIT_WIDTH)]};
-end
+// the original mux only differs when no transfer takes place, and it is only
+// consumed when a transfer takes place
+assign audio_sample_word_transfer_mux = audio_sample_word_transfer;
 
 logic sample_buffer_used = 1'b0;
 logic sample_buffer_ready = 1'b0;
@@ -101,16 +103,24 @@ begin
 
     if (audio_sample_word_transfer_control_synchronizer_chain[0] ^ audio_sample_word_transfer_control_synchronizer_chain[1])
     begin
-        audio_sample_word_buffer[sample_buffer_current][samples_remaining][0] <=  24'(audio_sample_word_transfer_mux[0])<<(24-AUDIO_BIT_WIDTH);
-        audio_sample_word_buffer[sample_buffer_current][samples_remaining][1] <=  24'(audio_sample_word_transfer_mux[1])<<(24-AUDIO_BIT_WIDTH);
         if (samples_remaining == 2'd3)
         begin
+            for (int c = 0; c < 2; c++) begin
+                sample_done[0][c] <= sample_fill[0][c];
+                sample_done[1][c] <= sample_fill[1][c];
+                sample_done[2][c] <= sample_fill[2][c];
+                sample_done[3][c] <= 24'(audio_sample_word_transfer_mux[c])<<(24-AUDIO_BIT_WIDTH);
+            end
             samples_remaining <= 2'd0;
             sample_buffer_ready <= 1'b1;
             sample_buffer_current <= !sample_buffer_current;
         end
         else
+        begin
+            sample_fill[samples_remaining][0] <= 24'(audio_sample_word_transfer_mux[0])<<(24-AUDIO_BIT_WIDTH);
+            sample_fill[samples_remaining][1] <= 24'(audio_sample_word_transfer_mux[1])<<(24-AUDIO_BIT_WIDTH);
             samples_remaining <= samples_remaining + 1'd1;
+        end
     end
 end
 
@@ -128,6 +138,7 @@ begin
     else if (packet_pixel_counter == 5'd31 && packet_type == 8'h02) // Keep track of current IEC 60958 frame
         frame_counter_q <= (frame_counter_q == 6'd47) ? 6'd0 : frame_counter_q + 6'd1;
 end
+wire [7:0] frame_counter = {frame_counter_q, 2'b00};
 audio_sample_packet #(.SAMPLING_FREQUENCY(SAMPLING_FREQUENCY), .WORD_LENGTH({{WORD_LENGTH[0], WORD_LENGTH[1], WORD_LENGTH[2]}, WORD_LENGTH_LIMIT})) audio_sample_packet (.frame_counter(frame_counter), .valid_bit('{2'b00, 2'b00, 2'b00, 2'b00}), .user_data_bit('{2'b00, 2'b00, 2'b00, 2'b00}), .audio_sample_word(audio_sample_word_packet), .audio_sample_word_present(audio_sample_word_present_packet), .header(headers[2]), .sub(subs[2]));
 
 
@@ -138,7 +149,6 @@ auxiliary_video_information_info_frame #(
 
 source_product_description_info_frame #(.VENDOR_NAME(VENDOR_NAME), .PRODUCT_DESCRIPTION(PRODUCT_DESCRIPTION), .SOURCE_DEVICE_INFORMATION(SOURCE_DEVICE_INFORMATION)) source_product_description_info_frame(.header(headers[131]), .sub(subs[131]));
 
-wire [7:0] frame_counter = {frame_counter_q, 2'b00};
 
 audio_info_frame audio_info_frame(.header(headers[132]), .sub(subs[132]));
 
@@ -170,7 +180,7 @@ begin
         else if (sample_buffer_ready)
         begin
             packet_type <= 8'd2;
-            audio_sample_word_packet <= audio_sample_word_buffer[!sample_buffer_current];
+            audio_sample_word_packet <= sample_done;
             audio_sample_word_present_packet <= 4'b1111;
             sample_buffer_used <= 1'b1;
         end

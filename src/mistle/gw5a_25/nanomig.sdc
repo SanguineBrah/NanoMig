@@ -39,7 +39,7 @@ set_multicycle_path -from [get_regs {*cpu_inst_p/*}] -to [get_regs {*cpu_inst_p/
 // single cycle relationship the analyzer assumes here is meaningless. Left
 // unconstrained the path is only met by lucky placement, and when it is not
 // the captured sample words pick up wrong bits - audible as noisy samples.
-set_false_path -from [get_regs {*packet_picker/audio_sample_word_transfer*}] -to [get_regs {*packet_picker/audio_sample_word_buffer*}]
+set_false_path -from [get_regs {*packet_picker/audio_sample_word_transfer*}] -to [get_regs {*packet_picker/sample_fill* *packet_picker/sample_done*}]
 // The disk length register reaches the blitter through the dma priority logic.
 // Both live in the chipset, which advances on the 7MHz (and slower) clock
 // enables, so these are multi cycle paths on the 28MHz clock.
