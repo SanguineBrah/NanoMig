@@ -1243,7 +1243,11 @@ wire		sdram_cs      =
 `endif
 			sdram_access;
 
-wire        sdram_sync    = clk7_en;
+// the same as clk7_en once running, but from registers of its own which can be placed near
+// their users: the ram and flash clock domain has to take it half a clock later
+reg  [1:0]  clk7_en_sr;
+always @(posedge clk_28m) clk7_en_sr <= { clk7_en_sr[0], clk7n_en };
+wire        sdram_sync    = clk7_en_sr[1];
    
 wire		sdram_refresh = 
 			!rom_done?1'b0:
@@ -1314,11 +1318,6 @@ sdram #(
     .CAS_WIDTH(`SDRAM_CAS_WIDTH),
 `ifdef SDRAM_SYNC_DELAY
 	.SYNC_DELAY(`SDRAM_SYNC_DELAY),
-`else		
-`ifndef ENABLE_FX68K
-	// TODO: investigate why fx68k would not run with this set 
-	.SYNC_DELAY(4),               // increased delay to relax timing and make the core fit
-`endif
 `endif
     .CHIP48_BURST(CHIP48_BURST)   // the wide 64 bit fetch AGA or cache needs
 ) sdram (
