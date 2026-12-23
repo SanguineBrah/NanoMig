@@ -135,7 +135,7 @@ wire dsklen_wr = dsklen[14];
 wire dsklen_dma = dsklen[15];   
    
 reg         dmaon;		// disk dma read/write enabled
-wire        lenzero;		// disk length counter is zero
+reg         lenzero = 1'b1;	// disk length counter is zero, set together with it
 reg         trackwr;		// write track (command to host)
 reg         trackrd;		// read track (command to host)
 
@@ -711,12 +711,16 @@ end
 //disk length register
 always @(posedge clk) begin
   if (clk7_en) begin
-  	if (reset)
+  	if (reset) begin
   		dsklen[14:0] <= 0;
-  	else if (reg_address_in[8:1]==DSKLEN[8:1])
+  		lenzero <= 1'b1;
+  	end else if (reg_address_in[8:1]==DSKLEN[8:1]) begin
   		dsklen[14:0] <= data_in[14:0];
-  	else if (fifo_wr)//decrement length register
+  		lenzero <= (data_in[13:0] == 14'd0);
+  	end else if (fifo_wr) begin //decrement length register
   		dsklen[13:0] <= dsklen[13:0] - 14'd1;
+  		lenzero <= (dsklen[13:0] == 14'd1);
+  	end
   end
 end
 
@@ -743,9 +747,6 @@ always @(posedge clk) begin
   		dmaen <= data_in[15] & dsklen[15];//start disk dma if second write in a row with dsklen[15] set
   end
 end
-
-//dsklen zero detect
-assign lenzero = (dsklen[13:0]==0);
 
 //--------------------------------------------------------------------------------------
 //disk data read path
